@@ -10,7 +10,7 @@ class StatusHandlerTest(protocol.BaseTestCase):
 
     def test_currentsong(self):
         track = Track(uri="dummy:/a")
-        self.backend.library.dummy_library = [track]
+        self.backend.add_tracks(track)
         self.core.tracklist.add(uris=[track.uri]).get()
 
         self.core.playback.play().get()
@@ -32,7 +32,7 @@ class StatusHandlerTest(protocol.BaseTestCase):
             name="a nàme",
             album=Album(uri="something:àlbum:12345"),
         )
-        self.backend.library.dummy_library = [track]
+        self.backend.add_tracks(track)
         self.core.tracklist.add(uris=[track.uri]).get()
 
         self.core.playback.play().get()

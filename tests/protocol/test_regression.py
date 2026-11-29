@@ -32,8 +32,8 @@ class IssueGH17RegressionTest(protocol.BaseTestCase):
             Track(uri="dummy:e"),
             Track(uri="dummy:f"),
         ]
-        self.audio.trigger_fake_playback_failure("dummy:error")
-        self.backend.library.dummy_library = tracks
+        self.server.playback.fail_track(uri=tracks[2].uri)
+        self.backend.add_tracks(*tracks)
         self.core.tracklist.add(uris=[t.uri for t in tracks]).get()
 
         # Playlist order: abcfde
@@ -76,7 +76,7 @@ class IssueGH18RegressionTest(protocol.BaseTestCase):
             Track(uri="dummy:e"),
             Track(uri="dummy:f"),
         ]
-        self.backend.library.dummy_library = tracks
+        self.backend.add_tracks(*tracks)
         self.core.tracklist.add(uris=[t.uri for t in tracks]).get()
 
         random.seed(1)
@@ -120,7 +120,7 @@ class IssueGH22RegressionTest(protocol.BaseTestCase):
             Track(uri="dummy:e"),
             Track(uri="dummy:f"),
         ]
-        self.backend.library.dummy_library = tracks
+        self.backend.add_tracks(*tracks)
         self.core.tracklist.add(uris=[t.uri for t in tracks]).get()
 
         random.seed(1)
@@ -158,7 +158,7 @@ class IssueGH69RegressionTest(protocol.BaseTestCase):
             Track(uri="dummy:e"),
             Track(uri="dummy:f"),
         ]
-        self.backend.library.dummy_library = tracks
+        self.backend.add_tracks(*tracks)
         self.core.tracklist.add(uris=[t.uri for t in tracks]).get()
 
         self.send_request("play")
@@ -228,12 +228,10 @@ class IssueGH1120RegressionTest(protocol.BaseTestCase):
     @mock.patch.object(stored_playlists, "_get_last_modified")
     def test(self, last_modified_mock):
         last_modified_mock.return_value = "2015-08-05T22:51:06Z"
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [Ref.playlist(name="Top 100 tracks", uri="dummy:/1")],
-        }
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="Top 100 tracks", uri="dummy:/1")]
+        self.backend.set_browse_result(
+            uri="dummy:/", refs=[Ref.playlist(name="Top 100 tracks", uri="dummy:/1")]
         )
+        self.backend.add_playlists(Playlist(name="Top 100 tracks", uri="dummy:/1"))
 
         response1 = self.send_request('lsinfo "/"')
         self.send_request('lsinfo "/dummy"')
@@ -248,7 +246,7 @@ class IssueGH1348RegressionTest(protocol.BaseTestCase):
     """
 
     def test(self):
-        self.backend.library.dummy_library = [Track(uri="dummy:a")]
+        self.backend.add_tracks(Track(uri="dummy:a"))
 
         # Create a dummy playlist and trigger population of mapping
         self.send_request('playlistadd "testing1" "dummy:a"')

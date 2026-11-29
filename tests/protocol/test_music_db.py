@@ -2,7 +2,6 @@ import unittest
 from unittest import mock
 
 from mopidy.models import Album, Artist, Playlist, Ref, SearchResult, Track
-from mopidy.types import Uri
 
 from mopidy_mpd.protocol import music_db, stored_playlists
 from tests import protocol
@@ -83,8 +82,12 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
 
     def test_count_correct_length(self):
         # Count the lone track
-        self.backend.library.dummy_find_exact_result = SearchResult(
-            tracks=[Track(uri="dummy:a", name="foo", date="2001", length=4000)]
+        self.backend.set_search_result(
+            query={"track_name": ["foo"]},
+            exact=True,
+            result=SearchResult(
+                tracks=[Track(uri="dummy:a", name="foo", date="2001", length=4000)]
+            ),
         )
         self.send_request('count "title" "foo"')
         self.assertInResponse("songs: 1")
@@ -92,11 +95,15 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
         # Count multiple tracks
-        self.backend.library.dummy_find_exact_result = SearchResult(
-            tracks=[
-                Track(uri="dummy:b", date="2001", length=50000),
-                Track(uri="dummy:c", date="2001", length=600000),
-            ]
+        self.backend.set_search_result(
+            query={"date": ["2001"]},
+            exact=True,
+            result=SearchResult(
+                tracks=[
+                    Track(uri="dummy:b", date="2001", length=50000),
+                    Track(uri="dummy:c", date="2001", length=600000),
+                ]
+            ),
         )
         self.send_request('count "date" "2001"')
         self.assertInResponse("songs: 2")
@@ -104,8 +111,12 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_count_with_track_length_none(self):
-        self.backend.library.dummy_find_exact_result = SearchResult(
-            tracks=[Track(uri="dummy:b", date="2001", length=None)]
+        self.backend.set_search_result(
+            query={"date": ["2001"]},
+            exact=True,
+            result=SearchResult(
+                tracks=[Track(uri="dummy:b", date="2001", length=None)]
+            ),
         )
         self.send_request('count "date" "2001"')
         self.assertInResponse("songs: 1")
@@ -114,8 +125,10 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
 
     def test_findadd(self):
         track = Track(uri="dummy:a", name="A")
-        self.backend.library.dummy_library = [track]
-        self.backend.library.dummy_find_exact_result = SearchResult(tracks=[track])
+        self.backend.add_tracks(track)
+        self.backend.set_search_result(
+            query={"track_name": ["A"]}, exact=True, result=SearchResult(tracks=[track])
+        )
         assert self.core.tracklist.get_length().get() == 0
 
         self.send_request('findadd "title" "A"')
@@ -126,8 +139,10 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
 
     def test_searchadd(self):
         track = Track(uri="dummy:a", name="A")
-        self.backend.library.dummy_library = [track]
-        self.backend.library.dummy_search_result = SearchResult(tracks=[track])
+        self.backend.add_tracks(track)
+        self.backend.set_search_result(
+            query={"track_name": ["a"]}, result=SearchResult(tracks=[track])
+        )
         assert self.core.tracklist.get_length().get() == 0
 
         self.send_request('searchadd "title" "a"')
@@ -145,8 +160,9 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
             ]
         )
         self.core.playlists.save(playlist)
-        self.backend.library.dummy_search_result = SearchResult(
-            tracks=[Track(uri="dummy:a", name="A")]
+        self.backend.set_search_result(
+            query={"track_name": ["a"]},
+            result=SearchResult(tracks=[Track(uri="dummy:a", name="A")]),
         )
 
         items = self.core.playlists.get_items(playlist.uri).get()
@@ -162,8 +178,9 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_searchaddpl_creates_missing_playlist(self):
-        self.backend.library.dummy_search_result = SearchResult(
-            tracks=[Track(uri="dummy:a", name="A")]
+        self.backend.set_search_result(
+            query={"track_name": ["a"]},
+            result=SearchResult(tracks=[Track(uri="dummy:a", name="A")]),
         )
 
         playlists = self.core.playlists.as_list().get()
@@ -185,17 +202,20 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
             Track(uri="dummy:/a", name="a"),
             Track(uri="dummy:/foo/b", name="b"),
         ]
-        self.backend.library.dummy_library = tracks
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [
+        self.backend.add_tracks(*tracks)
+        self.backend.set_browse_result(
+            uri="dummy:/",
+            refs=[
                 Ref.track(uri="dummy:/a", name="a"),
                 Ref.directory(uri="dummy:/foo", name="foo"),
                 Ref.album(uri="dummy:/album", name="album"),
                 Ref.artist(uri="dummy:/artist", name="artist"),
                 Ref.playlist(uri="dummy:/pl", name="pl"),
             ],
-            "dummy:/foo": [Ref.track(uri="dummy:/foo/b", name="b")],
-        }
+        )
+        self.backend.set_browse_result(
+            uri="dummy:/foo", refs=[Ref.track(uri="dummy:/foo/b", name="b")]
+        )
 
         self.send_request("listall")
 
@@ -212,14 +232,17 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
             Track(uri="dummy:/a", name="a"),
             Track(uri="dummy:/foo/b", name="b"),
         ]
-        self.backend.library.dummy_library = tracks
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [
+        self.backend.add_tracks(*tracks)
+        self.backend.set_browse_result(
+            uri="dummy:/",
+            refs=[
                 Ref.track(uri="dummy:/a", name="a"),
                 Ref.directory(uri="dummy:/foo", name="foo"),
             ],
-            "dummy:/foo": [Ref.track(uri="dummy:/foo/b", name="b")],
-        }
+        )
+        self.backend.set_browse_result(
+            uri="dummy:/foo", refs=[Ref.track(uri="dummy:/foo/b", name="b")]
+        )
 
         self.send_request('listall "/dummy/foo"')
 
@@ -234,36 +257,39 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
         self.assertEqualResponse("ACK [50@0] {listall} Not found")
 
     def test_listall_for_dir_with_and_without_leading_slash_is_the_same(self):
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [
+        self.backend.set_browse_result(
+            uri="dummy:/",
+            refs=[
                 Ref.track(uri="dummy:/a", name="a"),
                 Ref.directory(uri="dummy:/foo", name="foo"),
-            ]
-        }
+            ],
+        )
 
         response1 = self.send_request('listall "dummy"')
         response2 = self.send_request('listall "/dummy"')
         assert response1 == response2
 
     def test_listall_for_dir_with_and_without_trailing_slash_is_the_same(self):
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [
+        self.backend.set_browse_result(
+            uri="dummy:/",
+            refs=[
                 Ref.track(uri="dummy:/a", name="a"),
                 Ref.directory(uri="dummy:/foo", name="foo"),
-            ]
-        }
+            ],
+        )
 
         response1 = self.send_request('listall "dummy"')
         response2 = self.send_request('listall "dummy/"')
         assert response1 == response2
 
     def test_listall_duplicate(self):
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [
+        self.backend.set_browse_result(
+            uri="dummy:/",
+            refs=[
                 Ref.directory(uri="dummy:/a1", name="a"),
                 Ref.directory(uri="dummy:/a2", name="a"),
-            ]
-        }
+            ],
+        )
 
         self.send_request("listall")
         self.assertInResponse("directory: dummy/a")
@@ -274,17 +300,20 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
             Track(uri="dummy:/a", name="a"),
             Track(uri="dummy:/foo/b", name="b"),
         ]
-        self.backend.library.dummy_library = tracks
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [
+        self.backend.add_tracks(*tracks)
+        self.backend.set_browse_result(
+            uri="dummy:/",
+            refs=[
                 Ref.track(uri="dummy:/a", name="a"),
                 Ref.directory(uri="dummy:/foo", name="foo"),
                 Ref.album(uri="dummy:/album", name="album"),
                 Ref.artist(uri="dummy:/artist", name="artist"),
                 Ref.playlist(uri="dummy:/pl", name="pl"),
             ],
-            "dummy:/foo": [Ref.track(uri="dummy:/foo/b", name="b")],
-        }
+        )
+        self.backend.set_browse_result(
+            uri="dummy:/foo", refs=[Ref.track(uri="dummy:/foo/b", name="b")]
+        )
 
         self.send_request("listallinfo")
 
@@ -303,14 +332,17 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
             Track(uri="dummy:/a", name="a"),
             Track(uri="dummy:/foo/b", name="b"),
         ]
-        self.backend.library.dummy_library = tracks
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [
+        self.backend.add_tracks(*tracks)
+        self.backend.set_browse_result(
+            uri="dummy:/",
+            refs=[
                 Ref.track(uri="dummy:/a", name="a"),
                 Ref.directory(uri="dummy:/foo", name="foo"),
             ],
-            "dummy:/foo": [Ref.track(uri="dummy:/foo/b", name="b")],
-        }
+        )
+        self.backend.set_browse_result(
+            uri="dummy:/foo", refs=[Ref.track(uri="dummy:/foo/b", name="b")]
+        )
 
         self.send_request('listallinfo "/dummy/foo"')
 
@@ -327,36 +359,39 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
         self.assertEqualResponse("ACK [50@0] {listallinfo} Not found")
 
     def test_listallinfo_for_dir_with_and_without_leading_slash_is_same(self):
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [
+        self.backend.set_browse_result(
+            uri="dummy:/",
+            refs=[
                 Ref.track(uri="dummy:/a", name="a"),
                 Ref.directory(uri="dummy:/foo", name="foo"),
-            ]
-        }
+            ],
+        )
 
         response1 = self.send_request('listallinfo "dummy"')
         response2 = self.send_request('listallinfo "/dummy"')
         assert response1 == response2
 
     def test_listallinfo_for_dir_with_and_without_trailing_slash_is_same(self):
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [
+        self.backend.set_browse_result(
+            uri="dummy:/",
+            refs=[
                 Ref.track(uri="dummy:/a", name="a"),
                 Ref.directory(uri="dummy:/foo", name="foo"),
-            ]
-        }
+            ],
+        )
 
         response1 = self.send_request('listallinfo "dummy"')
         response2 = self.send_request('listallinfo "dummy/"')
         assert response1 == response2
 
     def test_listallinfo_duplicate(self):
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [
+        self.backend.set_browse_result(
+            uri="dummy:/",
+            refs=[
                 Ref.directory(uri="dummy:/a1", name="a"),
                 Ref.directory(uri="dummy:/a2", name="a"),
-            ]
-        }
+            ],
+        )
 
         self.send_request("listallinfo")
         self.assertInResponse("directory: dummy/a")
@@ -369,7 +404,7 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
     @mock.patch.object(stored_playlists, "_get_last_modified")
     def test_lsinfo_without_path_returns_same_as_for_root(self, last_modified_mock):
         last_modified_mock.return_value = "2015-08-05T22:51:06Z"
-        self.backend.playlists.set_dummy_playlists([Playlist(name="a", uri="dummy:/a")])
+        self.backend.add_playlists(Playlist(name="a", uri="dummy:/a"))
 
         response1 = self.send_request("lsinfo")
         response2 = self.send_request('lsinfo "/"')
@@ -378,7 +413,7 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
     @mock.patch.object(stored_playlists, "_get_last_modified")
     def test_lsinfo_with_empty_path_returns_same_as_for_root(self, last_modified_mock):
         last_modified_mock.return_value = "2015-08-05T22:51:06Z"
-        self.backend.playlists.set_dummy_playlists([Playlist(name="a", uri="dummy:/a")])
+        self.backend.add_playlists(Playlist(name="a", uri="dummy:/a"))
 
         response1 = self.send_request('lsinfo ""')
         response2 = self.send_request('lsinfo "/"')
@@ -387,7 +422,7 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
     @mock.patch.object(stored_playlists, "_get_last_modified")
     def test_lsinfo_for_root_includes_playlists(self, last_modified_mock):
         last_modified_mock.return_value = "2015-08-05T22:51:06Z"
-        self.backend.playlists.set_dummy_playlists([Playlist(name="a", uri="dummy:/a")])
+        self.backend.add_playlists(Playlist(name="a", uri="dummy:/a"))
 
         self.send_request('lsinfo "/"')
         self.assertInResponse("playlist: a")
@@ -395,12 +430,13 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_lsinfo_for_root_includes_dirs_for_each_lib_with_content(self):
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [
+        self.backend.set_browse_result(
+            uri="dummy:/",
+            refs=[
                 Ref.track(uri="dummy:/a", name="a"),
                 Ref.directory(uri="dummy:/foo", name="foo"),
-            ]
-        }
+            ],
+        )
 
         self.send_request('lsinfo "/"')
         self.assertInResponse("directory: dummy")
@@ -411,12 +447,13 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
         self, last_modified_mock
     ):
         last_modified_mock.return_value = "2015-08-05T22:51:06Z"
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [
+        self.backend.set_browse_result(
+            uri="dummy:/",
+            refs=[
                 Ref.track(uri="dummy:/a", name="a"),
                 Ref.directory(uri="dummy:/foo", name="foo"),
-            ]
-        }
+            ],
+        )
 
         response1 = self.send_request('lsinfo "dummy"')
         response2 = self.send_request('lsinfo "/dummy"')
@@ -427,24 +464,23 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
         self, last_modified_mock
     ):
         last_modified_mock.return_value = "2015-08-05T22:51:06Z"
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [
+        self.backend.set_browse_result(
+            uri="dummy:/",
+            refs=[
                 Ref.track(uri="dummy:/a", name="a"),
                 Ref.directory(uri="dummy:/foo", name="foo"),
-            ]
-        }
+            ],
+        )
 
         response1 = self.send_request('lsinfo "dummy"')
         response2 = self.send_request('lsinfo "dummy/"')
         assert response1 == response2
 
     def test_lsinfo_for_dir_includes_tracks(self):
-        self.backend.library.dummy_library = [
-            Track(uri="dummy:/a", name="a"),
-        ]
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [Ref.track(uri="dummy:/a", name="a")]
-        }
+        self.backend.add_tracks(Track(uri="dummy:/a", name="a"))
+        self.backend.set_browse_result(
+            uri="dummy:/", refs=[Ref.track(uri="dummy:/a", name="a")]
+        )
 
         self.send_request('lsinfo "/dummy"')
         self.assertInResponse("file: dummy:/a")
@@ -452,62 +488,66 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_lsinfo_for_dir_includes_subdirs(self):
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [Ref.directory(uri="dummy:/foo", name="foo")]
-        }
+        self.backend.set_browse_result(
+            uri="dummy:/", refs=[Ref.directory(uri="dummy:/foo", name="foo")]
+        )
 
         self.send_request('lsinfo "/dummy"')
         self.assertInResponse("directory: dummy/foo")
         self.assertInResponse("OK")
 
     def test_lsinfo_for_empty_dir_returns_nothing(self):
-        self.backend.library.dummy_browse_result = {"dummy:/": []}
+        self.backend.set_browse_result(uri="dummy:/", refs=[])
 
         self.send_request('lsinfo "/dummy"')
         self.assertInResponse("OK")
 
     def test_lsinfo_for_dir_does_not_recurse(self):
-        self.backend.library.dummy_library = [
-            Track(uri="dummy:/a", name="a"),
-        ]
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [Ref.directory(uri="dummy:/foo", name="foo")],
-            "dummy:/foo": [Ref.track(uri="dummy:/a", name="a")],
-        }
+        self.backend.add_tracks(Track(uri="dummy:/a", name="a"))
+        self.backend.set_browse_result(
+            uri="dummy:/", refs=[Ref.directory(uri="dummy:/foo", name="foo")]
+        )
+        self.backend.set_browse_result(
+            uri="dummy:/foo", refs=[Ref.track(uri="dummy:/a", name="a")]
+        )
 
         self.send_request('lsinfo "/dummy"')
         self.assertNotInResponse("file: dummy:/a")
         self.assertInResponse("OK")
 
     def test_lsinfo_for_dir_does_not_include_self(self):
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [Ref.directory(uri="dummy:/foo", name="foo")],
-            "dummy:/foo": [Ref.track(uri="dummy:/a", name="a")],
-        }
+        self.backend.set_browse_result(
+            uri="dummy:/", refs=[Ref.directory(uri="dummy:/foo", name="foo")]
+        )
+        self.backend.set_browse_result(
+            uri="dummy:/foo", refs=[Ref.track(uri="dummy:/a", name="a")]
+        )
 
         self.send_request('lsinfo "/dummy"')
         self.assertNotInResponse("directory: dummy")
         self.assertInResponse("OK")
 
     def test_lsinfo_for_root_returns_browse_result_before_playlists(self):
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [
+        self.backend.set_browse_result(
+            uri="dummy:/",
+            refs=[
                 Ref.track(uri="dummy:/a", name="a"),
                 Ref.directory(uri="dummy:/foo", name="foo"),
-            ]
-        }
-        self.backend.playlists.set_dummy_playlists([Playlist(name="a", uri="dummy:/a")])
+            ],
+        )
+        self.backend.add_playlists(Playlist(name="a", uri="dummy:/a"))
 
         response = self.send_request('lsinfo "/"')
         assert response.index("directory: dummy") < response.index("playlist: a")
 
     def test_lsinfo_duplicate(self):
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [
+        self.backend.set_browse_result(
+            uri="dummy:/",
+            refs=[
                 Ref.directory(uri="dummy:/a1", name="a"),
                 Ref.directory(uri="dummy:/a2", name="a"),
-            ]
-        }
+            ],
+        )
 
         self.send_request('lsinfo "/dummy"')
         self.assertInResponse("directory: dummy/a")
@@ -536,10 +576,14 @@ class MusicDatabaseHandlerTest(protocol.BaseTestCase):
 
 class MusicDatabaseFindTest(protocol.BaseTestCase):
     def test_find_includes_fake_artist_and_album_tracks(self):
-        self.backend.library.dummy_find_exact_result = SearchResult(
-            albums=[Album(uri="dummy:album:a", name="A", date="2001")],
-            artists=[Artist(uri="dummy:artist:b", name="B")],
-            tracks=[Track(uri="dummy:track:c", name="C")],
+        self.backend.set_search_result(
+            query={"any": ["foo"]},
+            exact=True,
+            result=SearchResult(
+                albums=[Album(uri="dummy:album:a", name="A", date="2001")],
+                artists=[Artist(uri="dummy:artist:b", name="B")],
+                tracks=[Track(uri="dummy:track:c", name="C")],
+            ),
         )
 
         self.send_request('find "any" "foo"')
@@ -557,10 +601,14 @@ class MusicDatabaseFindTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_find_with_window(self):
-        self.backend.library.dummy_find_exact_result = SearchResult(
-            albums=[Album(uri="dummy:album:a", name="A")],
-            artists=[Artist(uri="dummy:artist:b", name="B")],
-            tracks=[Track(uri="dummy:track:c", name="C")],
+        self.backend.set_search_result(
+            query={"any": ["foo"]},
+            exact=True,
+            result=SearchResult(
+                albums=[Album(uri="dummy:album:a", name="A")],
+                artists=[Artist(uri="dummy:artist:b", name="B")],
+                tracks=[Track(uri="dummy:track:c", name="C")],
+            ),
         )
 
         self.send_request('find "any" "foo" window 1:3')
@@ -571,8 +619,12 @@ class MusicDatabaseFindTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_find_with_window_past_end_of_results(self):
-        self.backend.library.dummy_find_exact_result = SearchResult(
-            tracks=[Track(uri="dummy:track:c", name="C")],
+        self.backend.set_search_result(
+            query={"any": ["foo"]},
+            exact=True,
+            result=SearchResult(
+                tracks=[Track(uri="dummy:track:c", name="C")],
+            ),
         )
 
         self.send_request('find "any" "foo" window 5:10')
@@ -584,10 +636,14 @@ class MusicDatabaseFindTest(protocol.BaseTestCase):
         self.assertEqualResponse("ACK [2@0] {find} incorrect arguments")
 
     def test_find_artist_does_not_include_fake_artist_tracks(self):
-        self.backend.library.dummy_find_exact_result = SearchResult(
-            albums=[Album(uri="dummy:album:a", name="A", date="2001")],
-            artists=[Artist(uri="dummy:artist:b", name="B")],
-            tracks=[Track(uri="dummy:track:c", name="C")],
+        self.backend.set_search_result(
+            query={"artist": ["foo"]},
+            exact=True,
+            result=SearchResult(
+                albums=[Album(uri="dummy:album:a", name="A", date="2001")],
+                artists=[Artist(uri="dummy:artist:b", name="B")],
+                tracks=[Track(uri="dummy:track:c", name="C")],
+            ),
         )
 
         self.send_request('find "artist" "foo"')
@@ -605,10 +661,14 @@ class MusicDatabaseFindTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_find_albumartist_does_not_include_fake_artist_tracks(self):
-        self.backend.library.dummy_find_exact_result = SearchResult(
-            albums=[Album(uri="dummy:album:a", name="A", date="2001")],
-            artists=[Artist(uri="dummy:artist:b", name="B")],
-            tracks=[Track(uri="dummy:track:c", name="C")],
+        self.backend.set_search_result(
+            query={"albumartist": ["foo"]},
+            exact=True,
+            result=SearchResult(
+                albums=[Album(uri="dummy:album:a", name="A", date="2001")],
+                artists=[Artist(uri="dummy:artist:b", name="B")],
+                tracks=[Track(uri="dummy:track:c", name="C")],
+            ),
         )
 
         self.send_request('find "albumartist" "foo"')
@@ -626,10 +686,14 @@ class MusicDatabaseFindTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_find_artist_and_album_does_not_include_fake_tracks(self):
-        self.backend.library.dummy_find_exact_result = SearchResult(
-            albums=[Album(uri="dummy:album:a", name="A", date="2001")],
-            artists=[Artist(uri="dummy:artist:b", name="B")],
-            tracks=[Track(uri="dummy:track:c", name="C")],
+        self.backend.set_search_result(
+            query={"artist": ["foo"], "album": ["bar"]},
+            exact=True,
+            result=SearchResult(
+                albums=[Album(uri="dummy:album:a", name="A", date="2001")],
+                artists=[Artist(uri="dummy:artist:b", name="B")],
+                tracks=[Track(uri="dummy:track:c", name="C")],
+            ),
         )
 
         self.send_request('find "artist" "foo" "album" "bar"')
@@ -757,7 +821,9 @@ class MusicDatabaseFindTest(protocol.BaseTestCase):
 
 class MusicDatabaseListTest(protocol.BaseTestCase):
     def test_list(self):
-        self.backend.library.dummy_get_distinct_result = {"artist": {"A Artist"}}
+        self.backend.set_distinct_result(
+            field="artist", query={"artist": ["foo"]}, values=["A Artist"]
+        )
         self.send_request('list "artist" "artist" "foo"')
 
         self.assertInResponse("Artist: A Artist")
@@ -856,15 +922,6 @@ class MusicDatabaseListTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_list_artist_should_not_return_artists_without_names(self):
-        self.backend.library.dummy_find_exact_result = SearchResult(
-            tracks=(
-                Track(
-                    uri=Uri("test:foo"),
-                    performers=frozenset([Artist(name="")]),
-                ),
-            )
-        )
-
         self.send_request('list "artist"')
         self.assertNotInResponse("Artist: ")
         self.assertInResponse("OK")
@@ -920,15 +977,6 @@ class MusicDatabaseListTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_list_albumartist_should_not_return_artists_without_names(self):
-        self.backend.library.dummy_find_exact_result = SearchResult(
-            tracks=(
-                Track(
-                    uri=Uri("test:foo"),
-                    performers=frozenset([Artist(name="")]),
-                ),
-            )
-        )
-
         self.send_request('list "albumartist"')
         self.assertNotInResponse("Artist: ")
         self.assertNotInResponse("Albumartist: ")
@@ -987,15 +1035,6 @@ class MusicDatabaseListTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_list_composer_should_not_return_artists_without_names(self):
-        self.backend.library.dummy_find_exact_result = SearchResult(
-            tracks=(
-                Track(
-                    uri=Uri("test:foo"),
-                    performers=frozenset([Artist(name="")]),
-                ),
-            )
-        )
-
         self.send_request('list "composer"')
         self.assertNotInResponse("Artist: ")
         self.assertNotInResponse("Albumartist: ")
@@ -1054,15 +1093,6 @@ class MusicDatabaseListTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_list_performer_should_not_return_artists_without_names(self):
-        self.backend.library.dummy_find_exact_result = SearchResult(
-            tracks=(
-                Track(
-                    uri=Uri("test:foo"),
-                    performers=frozenset([Artist(name="")]),
-                ),
-            )
-        )
-
         self.send_request('list "performer"')
         self.assertNotInResponse("Artist: ")
         self.assertNotInResponse("Albumartist: ")
@@ -1085,7 +1115,9 @@ class MusicDatabaseListTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_list_album_with_artist_name(self):
-        self.backend.library.dummy_get_distinct_result = {"album": {"foo"}}
+        self.backend.set_distinct_result(
+            field="album", query={"artist": ["anartist"]}, values=["foo"]
+        )
 
         self.send_request('list "album" "anartist"')
         self.assertInResponse("Album: foo")
@@ -1136,15 +1168,6 @@ class MusicDatabaseListTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_list_album_should_not_return_albums_without_names(self):
-        self.backend.library.dummy_find_exact_result = SearchResult(
-            tracks=(
-                Track(
-                    uri=Uri("test:foo"),
-                    performers=frozenset([Artist(name="")]),
-                ),
-            )
-        )
-
         self.send_request('list "album"')
         self.assertNotInResponse("Album: ")
         self.assertInResponse("OK")
@@ -1244,10 +1267,13 @@ class MusicDatabaseListTest(protocol.BaseTestCase):
 
 class MusicDatabaseSearchTest(protocol.BaseTestCase):
     def test_search(self):
-        self.backend.library.dummy_search_result = SearchResult(
-            albums=[Album(uri="dummy:album:a", name="A")],
-            artists=[Artist(uri="dummy:artist:b", name="B")],
-            tracks=[Track(uri="dummy:track:c", name="C")],
+        self.backend.set_search_result(
+            query={"any": ["foo"]},
+            result=SearchResult(
+                albums=[Album(uri="dummy:album:a", name="A")],
+                artists=[Artist(uri="dummy:artist:b", name="B")],
+                tracks=[Track(uri="dummy:track:c", name="C")],
+            ),
         )
 
         self.send_request('search "any" "foo"')
@@ -1262,10 +1288,13 @@ class MusicDatabaseSearchTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_search_with_window(self):
-        self.backend.library.dummy_search_result = SearchResult(
-            albums=[Album(uri="dummy:album:a", name="A")],
-            artists=[Artist(uri="dummy:artist:b", name="B")],
-            tracks=[Track(uri="dummy:track:c", name="C")],
+        self.backend.set_search_result(
+            query={"any": ["foo"]},
+            result=SearchResult(
+                albums=[Album(uri="dummy:album:a", name="A")],
+                artists=[Artist(uri="dummy:artist:b", name="B")],
+                tracks=[Track(uri="dummy:track:c", name="C")],
+            ),
         )
 
         self.send_request('search "any" "foo" window 2')
