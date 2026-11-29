@@ -1,12 +1,9 @@
 import unittest
-from typing import cast
 from unittest import mock
 
-import pykka
-from mopidy import core
+from mopidy.testing import DummyBackend, DummyServer
 
 from mopidy_mpd import session, uri_mapper
-from tests import dummy_audio, dummy_backend, dummy_mixer
 
 
 class MockConnection(mock.Mock):
@@ -23,11 +20,11 @@ class MockConnection(mock.Mock):
 
 
 class BaseTestCase(unittest.TestCase):
+    backend_class: type[DummyBackend] = DummyBackend
     enable_mixer = True
 
     def get_config(self):
         return {
-            "core": {"max_tracklist_length": 10000},
             "mpd": {
                 "command_blacklist": [],
                 "default_playlist_scheme": "dummy",
@@ -36,35 +33,25 @@ class BaseTestCase(unittest.TestCase):
         }
 
     def setUp(self):
-        if self.enable_mixer:
-            self.mixer = dummy_mixer.create_proxy()
-        else:
-            self.mixer = None
-        self.audio = dummy_audio.create_proxy()
-        self.backend = dummy_backend.create_proxy(audio=self.audio)
-
-        self.core = cast(
-            "core.CoreProxy",
-            core.Core.start(
-                self.get_config(),
-                audio=self.audio,
-                mixer=self.mixer,
-                backends=[self.backend],
-            ).proxy(),
+        self.server = self.enterContext(
+            DummyServer(
+                config=self.get_config(),
+                backend=self.backend_class,
+                mixer=self.enable_mixer,
+            )
         )
+        self.backend = self.server.backend
+        self.core = self.server.core
 
         self.connection = MockConnection()
         self.session = session.MpdSession(
-            config=self.get_config(),
+            config=self.server.config,
             core=self.core,
             uri_map=uri_mapper.MpdUriMapper(self.core),
             connection=self.connection,
         )
         self.dispatcher = self.session.dispatcher
         self.context = self.dispatcher.context
-
-    def tearDown(self):
-        pykka.ActorRegistry.stop_all()
 
     def send_request(self, request):
         self.connection.response = []

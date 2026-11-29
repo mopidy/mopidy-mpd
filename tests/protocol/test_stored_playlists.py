@@ -1,15 +1,22 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
 from unittest import mock
 
 from mopidy.models import Playlist, Track
+from mopidy.testing import DummyBackend
 
 from mopidy_mpd.protocol import stored_playlists
 from tests import protocol
 
+if TYPE_CHECKING:
+    from mopidy.config import Config
+
 
 class PlaylistsHandlerTest(protocol.BaseTestCase):
     def test_listplaylist(self):
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="name", uri="dummy:name", tracks=[Track(uri="dummy:a")])]
+        self.backend.add_playlists(
+            Playlist(name="name", uri="dummy:name", tracks=[Track(uri="dummy:a")])
         )
 
         self.send_request('listplaylist "name"')
@@ -18,8 +25,8 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_listplaylist_unicode(self):
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="nàmé", uri="dummy:nàmé", tracks=[Track(uri="dummy:à")])]
+        self.backend.add_playlists(
+            Playlist(name="nàmé", uri="dummy:nàmé", tracks=[Track(uri="dummy:à")])
         )
 
         self.send_request('listplaylist "nàmé"')
@@ -28,8 +35,8 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_listplaylist_without_quotes(self):
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="name", uri="dummy:name", tracks=[Track(uri="dummy:a")])]
+        self.backend.add_playlists(
+            Playlist(name="name", uri="dummy:name", tracks=[Track(uri="dummy:a")])
         )
 
         self.send_request("listplaylist name")
@@ -45,7 +52,7 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
     def test_listplaylist_duplicate(self):
         playlist1 = Playlist(name="a", uri="dummy:a1", tracks=[Track(uri="b")])
         playlist2 = Playlist(name="a", uri="dummy:a2", tracks=[Track(uri="c")])
-        self.backend.playlists.set_dummy_playlists([playlist1, playlist2])
+        self.backend.add_playlists(playlist1, playlist2)
 
         self.send_request('listplaylist "a [2]"')
 
@@ -57,9 +64,9 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
             Track(uri="dummy:a", name="Track A", length=5000),
             Track(uri="dummy:é", name="Track é", length=5000),
         ]
-        self.backend.library.dummy_library = tracks
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="name", uri="dummy:name", tracks=tracks)]
+        self.backend.add_tracks(*tracks)
+        self.backend.add_playlists(
+            Playlist(name="name", uri="dummy:name", tracks=tracks)
         )
 
         self.send_request('listplaylistinfo "name"')
@@ -77,9 +84,9 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
         tracks = [
             Track(uri="dummy:a"),
         ]
-        self.backend.library.dummy_library = tracks
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="name", uri="dummy:name", tracks=tracks)]
+        self.backend.add_tracks(*tracks)
+        self.backend.add_playlists(
+            Playlist(name="name", uri="dummy:name", tracks=tracks)
         )
 
         self.send_request("listplaylistinfo name")
@@ -99,10 +106,10 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
             Track(uri="dummy:b"),
             Track(uri="dummy:c"),
         ]
-        self.backend.library.dummy_library = tracks
+        self.backend.add_tracks(*tracks)
         playlist1 = Playlist(name="a", uri="dummy:a1", tracks=tracks[:1])
         playlist2 = Playlist(name="a", uri="dummy:a2", tracks=tracks[1:])
-        self.backend.playlists.set_dummy_playlists([playlist1, playlist2])
+        self.backend.add_playlists(playlist1, playlist2)
 
         self.send_request('listplaylistinfo "a [2]"')
 
@@ -114,11 +121,8 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
     @mock.patch.object(stored_playlists, "_get_last_modified")
     def test_listplaylists(self, last_modified_mock):
         last_modified_mock.return_value = "2015-08-05T22:51:06Z"
-        self.backend.playlists.set_dummy_playlists(
-            [
-                Playlist(name="a", uri="dummy:a"),
-                Playlist(name="é", uri="dummy:é"),
-            ]
+        self.backend.add_playlists(
+            Playlist(name="a", uri="dummy:a"), Playlist(name="é", uri="dummy:é")
         )
 
         self.send_request("listplaylists")
@@ -132,7 +136,7 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
     def test_listplaylists_duplicate(self):
         playlist1 = Playlist(name="a", uri="dummy:a1")
         playlist2 = Playlist(name="a", uri="dummy:a2")
-        self.backend.playlists.set_dummy_playlists([playlist1, playlist2])
+        self.backend.add_playlists(playlist1, playlist2)
 
         self.send_request("listplaylists")
 
@@ -142,8 +146,8 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
 
     def test_listplaylists_ignores_playlists_without_name(self):
         last_modified = 1390942873222
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="", uri="dummy:", last_modified=last_modified)]
+        self.backend.add_playlists(
+            Playlist(name="", uri="dummy:", last_modified=last_modified)
         )
 
         self.send_request("listplaylists")
@@ -152,7 +156,7 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_listplaylists_replaces_newline_with_space(self):
-        self.backend.playlists.set_dummy_playlists([Playlist(name="a\n", uri="dummy:")])
+        self.backend.add_playlists(Playlist(name="a\n", uri="dummy:"))
 
         self.send_request("listplaylists")
 
@@ -161,7 +165,7 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_listplaylists_replaces_carriage_return_with_space(self):
-        self.backend.playlists.set_dummy_playlists([Playlist(name="a\r", uri="dummy:")])
+        self.backend.add_playlists(Playlist(name="a\r", uri="dummy:"))
 
         self.send_request("listplaylists")
 
@@ -170,7 +174,7 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_listplaylists_replaces_forward_slash_with_pipe(self):
-        self.backend.playlists.set_dummy_playlists([Playlist(name="a/b", uri="dummy:")])
+        self.backend.add_playlists(Playlist(name="a/b", uri="dummy:"))
 
         self.send_request("listplaylists")
 
@@ -186,12 +190,12 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
             Track(uri="dummy:d"),
             Track(uri="dummy:ǫ"),
         ]
-        self.backend.library.dummy_library = tracks
+        self.backend.add_tracks(*tracks)
         self.core.tracklist.add(uris=["dummy:a", "dummy:b"]).get()
 
         assert len(self.core.tracklist.get_tracks().get()) == 2
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="A-list", uri="dummy:A-list", tracks=tracks[2:])]
+        self.backend.add_playlists(
+            Playlist(name="A-list", uri="dummy:A-list", tracks=tracks[2:])
         )
 
         self.send_request('load "A-list"')
@@ -213,12 +217,12 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
             Track(uri="dummy:d"),
             Track(uri="dummy:e"),
         ]
-        self.backend.library.dummy_library = tracks
+        self.backend.add_tracks(*tracks)
         self.core.tracklist.add(uris=["dummy:a", "dummy:b"]).get()
 
         assert len(self.core.tracklist.get_tracks().get()) == 2
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="A-list", uri="dummy:A-list", tracks=tracks[2:])]
+        self.backend.add_playlists(
+            Playlist(name="A-list", uri="dummy:A-list", tracks=tracks[2:])
         )
 
         self.send_request('load "A-list" "1:2"')
@@ -238,12 +242,12 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
             Track(uri="dummy:d"),
             Track(uri="dummy:e"),
         ]
-        self.backend.library.dummy_library = tracks
+        self.backend.add_tracks(*tracks)
         self.core.tracklist.add(uris=["dummy:a", "dummy:b"]).get()
 
         assert len(self.core.tracklist.get_tracks().get()) == 2
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="A-list", uri="dummy:A-list", tracks=tracks[2:])]
+        self.backend.add_playlists(
+            Playlist(name="A-list", uri="dummy:A-list", tracks=tracks[2:])
         )
 
         self.send_request('load "A-list" "1:"')
@@ -270,9 +274,9 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
         tracks = [
             Track(uri="dummy:a", name="Track A", length=5000),
         ]
-        self.backend.library.dummy_library = tracks
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="A-list", uri="dummy:a1", tracks=[Track(uri="dummy:a")])]
+        self.backend.add_tracks(*tracks)
+        self.backend.add_playlists(
+            Playlist(name="A-list", uri="dummy:a1", tracks=[Track(uri="dummy:a")])
         )
 
         self.send_request('load "A-list"')
@@ -290,9 +294,9 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
             Track(uri="dummy:a"),
             Track(uri="dummy:b"),
         ]
-        self.backend.library.dummy_library = tracks
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="name", uri="dummy:a1", tracks=[tracks[0]])]
+        self.backend.add_tracks(*tracks)
+        self.backend.add_playlists(
+            Playlist(name="name", uri="dummy:a1", tracks=[tracks[0]])
         )
 
         self.send_request('playlistadd "name" "dummy:b"')
@@ -304,7 +308,7 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
         tracks = [
             Track(uri="dummy:é"),
         ]
-        self.backend.library.dummy_library = tracks
+        self.backend.add_tracks(*tracks)
 
         self.send_request('playlistadd "namé" "dummy:é"')
 
@@ -320,8 +324,8 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
         )
 
     def test_playlistclear(self):
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="namé", uri="dummy:a1", tracks=[Track(uri="b")])]
+        self.backend.add_playlists(
+            Playlist(name="namé", uri="dummy:a1", tracks=[Track(uri="b")])
         )
 
         self.send_request('playlistclear "namé"')
@@ -334,15 +338,6 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
 
         self.assertInResponse("OK")
         assert self.backend.playlists.lookup("dummy:name").get() is not None
-
-    def test_playlistclear_creates_playlist_save_fails(self):
-        self.backend.playlists.set_allow_save(False)
-        self.send_request('playlistclear "name"')
-
-        self.assertInResponse(
-            "ACK [0@0] {playlistclear} Backend with "
-            'scheme "dummy" failed to save playlist'
-        )
 
     def test_playlistclear_invalid_name_acks(self):
         self.send_request('playlistclear "foo/bar"')
@@ -358,32 +353,12 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
             Track(uri="dummy:b"),
             Track(uri="dummy:c"),
         ]  # len() == 3
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="namé", uri="dummy:a1", tracks=tracks)]
-        )
+        self.backend.add_playlists(Playlist(name="namé", uri="dummy:a1", tracks=tracks))
 
         self.send_request('playlistdelete "namé" "2"')
 
         self.assertInResponse("OK")
         assert len(self.backend.playlists.get_items("dummy:a1").get()) == 2
-
-    def test_playlistdelete_save_fails(self):
-        tracks = [
-            Track(uri="dummy:a"),
-            Track(uri="dummy:b"),
-            Track(uri="dummy:c"),
-        ]  # len() == 3
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="name", uri="dummy:a1", tracks=tracks)]
-        )
-        self.backend.playlists.set_allow_save(False)
-
-        self.send_request('playlistdelete "name" "2"')
-
-        self.assertInResponse(
-            "ACK [0@0] {playlistdelete} Backend with "
-            'scheme "dummy" failed to save playlist'
-        )
 
     def test_playlistdelete_invalid_name_acks(self):
         self.send_request('playlistdelete "foo/bar" "0"')
@@ -408,32 +383,12 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
             Track(uri="dummy:b"),
             Track(uri="dummy:c"),  # this one is getting moved to top
         ]
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="namé", uri="dummy:a1", tracks=tracks)]
-        )
+        self.backend.add_playlists(Playlist(name="namé", uri="dummy:a1", tracks=tracks))
 
         self.send_request('playlistmove "namé" "2" "0"')
 
         self.assertInResponse("OK")
         assert self.backend.playlists.get_items("dummy:a1").get()[0].uri == "dummy:c"
-
-    def test_playlistmove_save_fails(self):
-        tracks = [
-            Track(uri="dummy:a"),
-            Track(uri="dummy:b"),
-            Track(uri="dummy:c"),  # this one is getting moved to top
-        ]
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="name", uri="dummy:a1", tracks=tracks)]
-        )
-        self.backend.playlists.set_allow_save(False)
-
-        self.send_request('playlistmove "name" "2" "0"')
-
-        self.assertInResponse(
-            "ACK [0@0] {playlistmove} Backend with "
-            'scheme "dummy" failed to save playlist'
-        )
 
     def test_playlistmove_invalid_name_acks(self):
         self.send_request('playlistmove "foo/bar" "0" "1"')
@@ -474,26 +429,14 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
 
     def test_rename(self):
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="old_name", uri="dummy:a1", tracks=[Track(uri="b")])]
+        self.backend.add_playlists(
+            Playlist(name="old_name", uri="dummy:a1", tracks=[Track(uri="b")])
         )
 
         self.send_request('rename "old_name" "new_namé"')
 
         self.assertInResponse("OK")
         assert self.backend.playlists.lookup("dummy:new_namé").get() is not None
-
-    def test_rename_save_fails(self):
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="old_name", uri="dummy:a1", tracks=[Track(uri="b")])]
-        )
-        self.backend.playlists.set_allow_save(False)
-
-        self.send_request('rename "old_name" "new_name"')
-
-        self.assertInResponse(
-            'ACK [0@0] {rename} Backend with scheme "dummy" failed to save playlist'
-        )
 
     def test_rename_unknown_playlist_acks(self):
         self.send_request('rename "foo" "bar"')
@@ -523,8 +466,8 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
         self.assertInResponse(expected)
 
     def test_rm(self):
-        self.backend.playlists.set_dummy_playlists(
-            [Playlist(name="namé", uri="dummy:à1", tracks=[Track(uri="b")])]
+        self.backend.add_playlists(
+            Playlist(name="namé", uri="dummy:à1", tracks=[Track(uri="b")])
         )
 
         self.send_request('rm "namé"')
@@ -550,18 +493,76 @@ class PlaylistsHandlerTest(protocol.BaseTestCase):
         self.assertInResponse("OK")
         assert self.backend.playlists.lookup("dummy:namé").get() is not None
 
-    def test_save_fails(self):
-        self.backend.playlists.set_allow_save(False)
-        self.send_request('save "name"')
-
-        self.assertInResponse(
-            'ACK [0@0] {save} Backend with scheme "dummy" failed to save playlist'
-        )
-
     def test_save_invalid_name_acks(self):
         self.send_request('save "foo/bar"')
         self.assertInResponse(
             "ACK [2@0] {save} playlist name is invalid: "
             "playlist names may not contain slashes, "
             "newlines or carriage returns"
+        )
+
+
+class SaveFailsBackend(DummyBackend):
+    def __init__(self, config: Config) -> None:
+        super().__init__(config)
+        self.playlists.save = mock.Mock(return_value=None)
+
+
+class PlaylistsSaveFailsTest(protocol.BaseTestCase):
+    backend_class = SaveFailsBackend
+
+    def test_playlistclear_creates_playlist_save_fails(self):
+        self.send_request('playlistclear "name"')
+
+        self.assertInResponse(
+            "ACK [0@0] {playlistclear} Backend with "
+            'scheme "dummy" failed to save playlist'
+        )
+
+    def test_playlistdelete_save_fails(self):
+        tracks = [
+            Track(uri="dummy:a"),
+            Track(uri="dummy:b"),
+            Track(uri="dummy:c"),
+        ]  # len() == 3
+        self.backend.add_playlists(Playlist(name="name", uri="dummy:a1", tracks=tracks))
+
+        self.send_request('playlistdelete "name" "2"')
+
+        self.assertInResponse(
+            "ACK [0@0] {playlistdelete} Backend with "
+            'scheme "dummy" failed to save playlist'
+        )
+
+    def test_playlistmove_save_fails(self):
+        tracks = [
+            Track(uri="dummy:a"),
+            Track(uri="dummy:b"),
+            Track(uri="dummy:c"),  # this one is getting moved to top
+        ]
+        self.backend.add_playlists(Playlist(name="name", uri="dummy:a1", tracks=tracks))
+
+        self.send_request('playlistmove "name" "2" "0"')
+
+        self.assertInResponse(
+            "ACK [0@0] {playlistmove} Backend with "
+            'scheme "dummy" failed to save playlist'
+        )
+
+    def test_rename_save_fails(self):
+        self.backend.add_playlists(
+            Playlist(name="old_name", uri="dummy:a1", tracks=[Track(uri="b")])
+        )
+
+        self.send_request('rename "old_name" "new_name"')
+
+        self.assertInResponse(
+            'ACK [0@0] {rename} Backend with scheme "dummy" failed to save playlist'
+        )
+
+    def test_save_fails(self):
+        self.send_request('save "name"')
+
+        self.assertInResponse(
+            'ACK [0@0] {save} Backend with scheme "dummy" failed to save playlist'
         )
