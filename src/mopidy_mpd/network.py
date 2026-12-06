@@ -184,9 +184,16 @@ class Server:
             os.unlink(unix_socket_path)  # noqa: PTH108
 
     def register_server_socket(self, fileno: int) -> int:
-        return GLib.io_add_watch(fileno, GLib.IO_IN, self.handle_connection)
+        return GLib.io_add_watch(
+            GLib.IOChannel.unix_new(fileno),
+            GLib.PRIORITY_DEFAULT,
+            GLib.IOCondition.IN,
+            self.handle_connection,
+        )
 
-    def handle_connection(self, _fd: int, _flags: int) -> bool:
+    def handle_connection(
+        self, _channel: GLib.IOChannel, _flags: GLib.IOCondition
+    ) -> bool:
         try:
             sock, addr = self.accept_connection()
         except ShouldRetrySocketCallError:
@@ -350,8 +357,9 @@ class Connection:
 
         try:
             self.recv_id = GLib.io_add_watch(
-                self._sock.fileno(),
-                GLib.IO_IN | GLib.IO_ERR | GLib.IO_HUP,
+                GLib.IOChannel.unix_new(self._sock.fileno()),
+                GLib.PRIORITY_DEFAULT,
+                GLib.IOCondition.IN | GLib.IOCondition.ERR | GLib.IOCondition.HUP,
                 self.recv_callback,
             )
         except OSError as exc:
@@ -369,8 +377,9 @@ class Connection:
 
         try:
             self.send_id = GLib.io_add_watch(
-                self._sock.fileno(),
-                GLib.IO_OUT | GLib.IO_ERR | GLib.IO_HUP,
+                GLib.IOChannel.unix_new(self._sock.fileno()),
+                GLib.PRIORITY_DEFAULT,
+                GLib.IOCondition.OUT | GLib.IOCondition.ERR | GLib.IOCondition.HUP,
                 self.send_callback,
             )
         except OSError as exc:
@@ -383,8 +392,8 @@ class Connection:
         GLib.source_remove(self.send_id)
         self.send_id = None
 
-    def recv_callback(self, fd: int, flags: int) -> bool:  # noqa: ARG002
-        if flags & (GLib.IO_ERR | GLib.IO_HUP):
+    def recv_callback(self, _channel: GLib.IOChannel, flags: GLib.IOCondition) -> bool:
+        if flags & (GLib.IOCondition.ERR | GLib.IOCondition.HUP):
             self.stop(f"Bad client flags: {flags}")
             return True
 
@@ -410,8 +419,8 @@ class Connection:
 
         return True
 
-    def send_callback(self, fd: int, flags: int) -> bool:  # noqa: ARG002
-        if flags & (GLib.IO_ERR | GLib.IO_HUP):
+    def send_callback(self, _channel: GLib.IOChannel, flags: GLib.IOCondition) -> bool:
+        if flags & (GLib.IOCondition.ERR | GLib.IOCondition.HUP):
             self.stop(f"Bad client flags: {flags}")
             return True
 
