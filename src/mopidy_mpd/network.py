@@ -8,7 +8,7 @@ import re
 import socket
 import sys
 import threading
-from typing import TYPE_CHECKING, Any, Never
+from typing import TYPE_CHECKING, Any
 
 import pykka
 from gi.repository import (
@@ -515,7 +515,7 @@ class LineProtocol(pykka.ThreadingActor):
             line, self.recv_buffer = self.delimiter.split(self.recv_buffer, 1)
             yield line
 
-    def encode(self, line: str) -> bytes:
+    def encode(self, line: str) -> bytes | None:
         """
         Handle encoding of line.
 
@@ -530,9 +530,9 @@ class LineProtocol(pykka.ThreadingActor):
                 self.encoding,
             )
             self.stop()
-            return Never  # pyright: ignore[reportReturnType]
+            return None
 
-    def decode(self, line: bytes) -> str:
+    def decode(self, line: bytes) -> str | None:
         """
         Handle decoding of line.
 
@@ -547,12 +547,12 @@ class LineProtocol(pykka.ThreadingActor):
                 self.encoding,
             )
             self.stop()
-            return Never  # pyright: ignore[reportReturnType]
+            return None
 
     def join_lines(self, lines: list[str]) -> str:
         if not lines:
             return ""
-        line_terminator = self.decode(self.terminator)
+        line_terminator = self.terminator.decode(self.encoding)
         return line_terminator.join(lines) + line_terminator
 
     def send_lines(self, lines: list[str]) -> None:
@@ -569,4 +569,6 @@ class LineProtocol(pykka.ThreadingActor):
         lines = [line.translate(CONTROL_CHARS) for line in lines]
 
         data = self.join_lines(lines)
-        self.connection.queue_send(self.encode(data))
+        encoded = self.encode(data)
+        if encoded is not None:
+            self.connection.queue_send(encoded)

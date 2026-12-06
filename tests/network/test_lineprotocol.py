@@ -217,11 +217,20 @@ class LineProtocolTest(unittest.TestCase):
         network.LineProtocol.send_lines(self.mock, ["line 1", "line 2"])
         self.mock.connection.queue_send.assert_called_once_with(sentinel.data)
 
+    def test_send_lines_does_not_send_if_encode_fails(self):
+        self.mock.connection = Mock(spec=network.Connection)
+        self.mock.join_lines.return_value = "lines"
+        self.mock.encode.return_value = None
+
+        network.LineProtocol.send_lines(self.mock, ["line 1", "line 2"])
+        assert not self.mock.connection.queue_send.called
+
     def test_join_lines_returns_empty_string_for_no_lines(self):
         assert network.LineProtocol.join_lines(self.mock, []) == ""
 
     def test_join_lines_returns_joined_lines(self):
-        self.mock.decode.return_value = "\n"
+        self.mock.terminator = b"\n"
+        self.mock.encoding = "utf-8"
         assert network.LineProtocol.join_lines(self.mock, ["1", "2"]) == "1\n2\n"
 
     def test_decode_calls_decode_on_string(self):
