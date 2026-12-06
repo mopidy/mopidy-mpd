@@ -3,7 +3,7 @@ from __future__ import annotations
 import datetime as dt
 import logging
 import re
-from typing import TYPE_CHECKING, Literal, cast, overload
+from typing import TYPE_CHECKING, Literal, overload
 from urllib.parse import urlparse
 
 from mopidy.types import Uri, UriScheme
@@ -182,10 +182,7 @@ def load(
       in either or both ends.
     """
     playlist = _get_playlist(context, name, must_exist=True)
-    tracks = cast(  # TODO(type): Improve typing of models to avoid cast.
-        "tuple[Track]",
-        playlist.tracks[playlist_slice],  # pyright: ignore[reportIndexIssue]
-    )
+    tracks = playlist.tracks[playlist_slice]
     track_uris = [track.uri for track in tracks if track.uri is not None]
     context.core.tracklist.add(uris=track_uris).get()
 

@@ -11,9 +11,7 @@ import threading
 from typing import TYPE_CHECKING, Any
 
 import pykka
-from gi.repository import (
-    GLib,  # pyright: ignore[reportAttributeAccessIssue, reportMissingModuleSource]
-)
+from gi.repository import GLib
 from rich.markup import escape
 
 logger = logging.getLogger(__name__)
