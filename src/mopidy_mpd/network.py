@@ -8,12 +8,10 @@ import re
 import socket
 import sys
 import threading
-from typing import TYPE_CHECKING, Any, Never
+from typing import TYPE_CHECKING, Any
 
 import pykka
-from gi.repository import (
-    GLib,  # pyright: ignore[reportAttributeAccessIssue, reportMissingModuleSource]
-)
+from gi.repository import GLib
 from rich.markup import escape
 
 logger = logging.getLogger(__name__)
@@ -184,9 +182,16 @@ class Server:
             os.unlink(unix_socket_path)  # noqa: PTH108
 
     def register_server_socket(self, fileno: int) -> int:
-        return GLib.io_add_watch(fileno, GLib.IO_IN, self.handle_connection)
+        return GLib.io_add_watch(
+            GLib.IOChannel.unix_new(fileno),
+            GLib.PRIORITY_DEFAULT,
+            GLib.IOCondition.IN,
+            self.handle_connection,
+        )
 
-    def handle_connection(self, _fd: int, _flags: int) -> bool:
+    def handle_connection(
+        self, _channel: GLib.IOChannel, _flags: GLib.IOCondition
+    ) -> bool:
         try:
             sock, addr = self.accept_connection()
         except ShouldRetrySocketCallError:
@@ -350,8 +355,9 @@ class Connection:
 
         try:
             self.recv_id = GLib.io_add_watch(
-                self._sock.fileno(),
-                GLib.IO_IN | GLib.IO_ERR | GLib.IO_HUP,
+                GLib.IOChannel.unix_new(self._sock.fileno()),
+                GLib.PRIORITY_DEFAULT,
+                GLib.IOCondition.IN | GLib.IOCondition.ERR | GLib.IOCondition.HUP,
                 self.recv_callback,
             )
         except OSError as exc:
@@ -369,8 +375,9 @@ class Connection:
 
         try:
             self.send_id = GLib.io_add_watch(
-                self._sock.fileno(),
-                GLib.IO_OUT | GLib.IO_ERR | GLib.IO_HUP,
+                GLib.IOChannel.unix_new(self._sock.fileno()),
+                GLib.PRIORITY_DEFAULT,
+                GLib.IOCondition.OUT | GLib.IOCondition.ERR | GLib.IOCondition.HUP,
                 self.send_callback,
             )
         except OSError as exc:
@@ -383,8 +390,8 @@ class Connection:
         GLib.source_remove(self.send_id)
         self.send_id = None
 
-    def recv_callback(self, fd: int, flags: int) -> bool:  # noqa: ARG002
-        if flags & (GLib.IO_ERR | GLib.IO_HUP):
+    def recv_callback(self, _channel: GLib.IOChannel, flags: GLib.IOCondition) -> bool:
+        if flags & (GLib.IOCondition.ERR | GLib.IOCondition.HUP):
             self.stop(f"Bad client flags: {flags}")
             return True
 
@@ -410,8 +417,8 @@ class Connection:
 
         return True
 
-    def send_callback(self, fd: int, flags: int) -> bool:  # noqa: ARG002
-        if flags & (GLib.IO_ERR | GLib.IO_HUP):
+    def send_callback(self, _channel: GLib.IOChannel, flags: GLib.IOCondition) -> bool:
+        if flags & (GLib.IOCondition.ERR | GLib.IOCondition.HUP):
             self.stop(f"Bad client flags: {flags}")
             return True
 
@@ -515,7 +522,7 @@ class LineProtocol(pykka.ThreadingActor):
             line, self.recv_buffer = self.delimiter.split(self.recv_buffer, 1)
             yield line
 
-    def encode(self, line: str) -> bytes:
+    def encode(self, line: str) -> bytes | None:
         """
         Handle encoding of line.
 
@@ -530,9 +537,9 @@ class LineProtocol(pykka.ThreadingActor):
                 self.encoding,
             )
             self.stop()
-            return Never  # pyright: ignore[reportReturnType]
+            return None
 
-    def decode(self, line: bytes) -> str:
+    def decode(self, line: bytes) -> str | None:
         """
         Handle decoding of line.
 
@@ -547,12 +554,12 @@ class LineProtocol(pykka.ThreadingActor):
                 self.encoding,
             )
             self.stop()
-            return Never  # pyright: ignore[reportReturnType]
+            return None
 
     def join_lines(self, lines: list[str]) -> str:
         if not lines:
             return ""
-        line_terminator = self.decode(self.terminator)
+        line_terminator = self.terminator.decode(self.encoding)
         return line_terminator.join(lines) + line_terminator
 
     def send_lines(self, lines: list[str]) -> None:
@@ -569,4 +576,6 @@ class LineProtocol(pykka.ThreadingActor):
         lines = [line.translate(CONTROL_CHARS) for line in lines]
 
         data = self.join_lines(lines)
-        self.connection.queue_send(self.encode(data))
+        encoded = self.encode(data)
+        if encoded is not None:
+            self.connection.queue_send(encoded)

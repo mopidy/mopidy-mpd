@@ -353,11 +353,11 @@ def plchangesposid(
     """
     # TODO: Naive implementation that returns all tracks as changed
     if int(version) != context.core.tracklist.get_version().get():
-        result = []
+        result: protocol.ResultList = []
         tl_tracks = context.core.tracklist.get_tl_tracks().get()
-        for position, (tlid, _) in list(enumerate(tl_tracks))[songrange]:
+        for position, tl_track in list(enumerate(tl_tracks))[songrange]:
             result.append(("cpos", position))
-            result.append(("Id", tlid))
+            result.append(("Id", tl_track.tlid))
         return result
     return None
 

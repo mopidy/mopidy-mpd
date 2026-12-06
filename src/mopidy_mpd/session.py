@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Never, TypedDict
+from typing import TYPE_CHECKING, TypedDict
 
 from rich.markup import escape
 
@@ -81,7 +81,9 @@ class MpdSession(network.LineProtocol):
         logger.debug(
             "Response to %s: %s",
             self.connection,
-            escape(formatting.indent(self.decode(self.terminator).join(response))),
+            escape(
+                formatting.indent(self.terminator.decode(self.encoding).join(response))
+            ),
         )
 
         self.send_lines(response)
@@ -89,7 +91,7 @@ class MpdSession(network.LineProtocol):
     def on_event(self, subsystem: str) -> None:
         self.dispatcher.handle_idle(subsystem)
 
-    def decode(self, line: bytes) -> str:
+    def decode(self, line: bytes) -> str | None:
         try:
             return super().decode(line)
         except ValueError:
@@ -98,7 +100,7 @@ class MpdSession(network.LineProtocol):
                 "supplied by client was not valid."
             )
             self.stop()
-            return Never  # pyright: ignore[reportReturnType]
+            return None
 
     def close(self) -> None:
         self.stop()

@@ -191,6 +191,7 @@ class ConnectionTest(unittest.TestCase):
         network.Connection.stop(self.mock, sentinel.reason)
         network.logger.log(any_int, any_unicode)
 
+    @patch.object(GLib.IOChannel, "unix_new", new=Mock())
     @patch.object(GLib, "io_add_watch", new=Mock())
     def test_enable_recv_registers_with_glib(self):
         self.mock.recv_id = None
@@ -199,13 +200,16 @@ class ConnectionTest(unittest.TestCase):
         GLib.io_add_watch.return_value = sentinel.tag
 
         network.Connection.enable_recv(self.mock)
+        GLib.IOChannel.unix_new.assert_called_once_with(sentinel.fileno)
         GLib.io_add_watch.assert_called_once_with(
-            sentinel.fileno,
-            GLib.IO_IN | GLib.IO_ERR | GLib.IO_HUP,
+            GLib.IOChannel.unix_new.return_value,
+            GLib.PRIORITY_DEFAULT,
+            GLib.IOCondition.IN | GLib.IOCondition.ERR | GLib.IOCondition.HUP,
             self.mock.recv_callback,
         )
         assert sentinel.tag == self.mock.recv_id
 
+    @patch.object(GLib.IOChannel, "unix_new", new=Mock())
     @patch.object(GLib, "io_add_watch", new=Mock())
     def test_enable_recv_already_registered(self):
         self.mock._sock = Mock(spec=socket.SocketType)
@@ -246,6 +250,7 @@ class ConnectionTest(unittest.TestCase):
         self.mock.stop.assert_called_once_with(any_unicode)
         assert self.mock.recv_id is None
 
+    @patch.object(GLib.IOChannel, "unix_new", new=Mock())
     @patch.object(GLib, "io_add_watch", new=Mock())
     def test_enable_send_registers_with_glib(self):
         self.mock.send_id = None
@@ -254,13 +259,16 @@ class ConnectionTest(unittest.TestCase):
         GLib.io_add_watch.return_value = sentinel.tag
 
         network.Connection.enable_send(self.mock)
+        GLib.IOChannel.unix_new.assert_called_once_with(sentinel.fileno)
         GLib.io_add_watch.assert_called_once_with(
-            sentinel.fileno,
-            GLib.IO_OUT | GLib.IO_ERR | GLib.IO_HUP,
+            GLib.IOChannel.unix_new.return_value,
+            GLib.PRIORITY_DEFAULT,
+            GLib.IOCondition.OUT | GLib.IOCondition.ERR | GLib.IOCondition.HUP,
             self.mock.send_callback,
         )
         assert sentinel.tag == self.mock.send_id
 
+    @patch.object(GLib.IOChannel, "unix_new", new=Mock())
     @patch.object(GLib, "io_add_watch", new=Mock())
     def test_enable_send_already_registered(self):
         self.mock._sock = Mock(spec=socket.SocketType)
@@ -394,7 +402,7 @@ class ConnectionTest(unittest.TestCase):
         self.mock.actor_ref = Mock()
 
         assert network.Connection.recv_callback(
-            self.mock, sentinel.fd, (GLib.IO_IN | GLib.IO_ERR)
+            self.mock, sentinel.channel, (GLib.IOCondition.IN | GLib.IOCondition.ERR)
         )
         self.mock.stop.assert_called_once_with(any_unicode)
 
@@ -403,7 +411,7 @@ class ConnectionTest(unittest.TestCase):
         self.mock.actor_ref = Mock()
 
         assert network.Connection.recv_callback(
-            self.mock, sentinel.fd, (GLib.IO_IN | GLib.IO_HUP)
+            self.mock, sentinel.channel, (GLib.IOCondition.IN | GLib.IOCondition.HUP)
         )
         self.mock.stop.assert_called_once_with(any_unicode)
 
@@ -412,7 +420,9 @@ class ConnectionTest(unittest.TestCase):
         self.mock.actor_ref = Mock()
 
         assert network.Connection.recv_callback(
-            self.mock, sentinel.fd, ((GLib.IO_IN | GLib.IO_HUP) | GLib.IO_ERR)
+            self.mock,
+            sentinel.channel,
+            ((GLib.IOCondition.IN | GLib.IOCondition.HUP) | GLib.IOCondition.ERR),
         )
         self.mock.stop.assert_called_once_with(any_unicode)
 
@@ -421,7 +431,9 @@ class ConnectionTest(unittest.TestCase):
         self.mock._sock.recv.return_value = b"data"
         self.mock.actor_ref = Mock()
 
-        assert network.Connection.recv_callback(self.mock, sentinel.fd, GLib.IO_IN)
+        assert network.Connection.recv_callback(
+            self.mock, sentinel.channel, GLib.IOCondition.IN
+        )
         self.mock.actor_ref.tell.assert_called_once_with({"received": b"data"})
 
     def test_recv_callback_handles_dead_actors(self):
@@ -430,7 +442,9 @@ class ConnectionTest(unittest.TestCase):
         self.mock.actor_ref = Mock()
         self.mock.actor_ref.tell.side_effect = pykka.ActorDeadError()
 
-        assert network.Connection.recv_callback(self.mock, sentinel.fd, GLib.IO_IN)
+        assert network.Connection.recv_callback(
+            self.mock, sentinel.channel, GLib.IOCondition.IN
+        )
         self.mock.stop.assert_called_once_with(any_unicode)
 
     def test_recv_callback_gets_no_data(self):
@@ -438,7 +452,9 @@ class ConnectionTest(unittest.TestCase):
         self.mock._sock.recv.return_value = b""
         self.mock.actor_ref = Mock()
 
-        assert network.Connection.recv_callback(self.mock, sentinel.fd, GLib.IO_IN)
+        assert network.Connection.recv_callback(
+            self.mock, sentinel.channel, GLib.IOCondition.IN
+        )
         assert self.mock.mock_calls == [
             call._sock.recv(any_int),
             call.disable_recv(),
@@ -451,7 +467,9 @@ class ConnectionTest(unittest.TestCase):
         self.mock.actor_ref = Mock()
         self.mock.actor_ref.tell.side_effect = pykka.ActorDeadError()
 
-        assert network.Connection.recv_callback(self.mock, sentinel.fd, GLib.IO_IN)
+        assert network.Connection.recv_callback(
+            self.mock, sentinel.channel, GLib.IOCondition.IN
+        )
         self.mock.stop.assert_called_once_with(any_unicode)
 
     def test_recv_callback_recoverable_error(self):
@@ -459,14 +477,18 @@ class ConnectionTest(unittest.TestCase):
 
         for error in (errno.EWOULDBLOCK, errno.EINTR):
             self.mock._sock.recv.side_effect = OSError(error, "")
-            assert network.Connection.recv_callback(self.mock, sentinel.fd, GLib.IO_IN)
+            assert network.Connection.recv_callback(
+                self.mock, sentinel.channel, GLib.IOCondition.IN
+            )
             assert self.mock.stop.call_count == 0
 
     def test_recv_callback_unrecoverable_error(self):
         self.mock._sock = Mock(spec=socket.SocketType)
         self.mock._sock.recv.side_effect = socket.error
 
-        assert network.Connection.recv_callback(self.mock, sentinel.fd, GLib.IO_IN)
+        assert network.Connection.recv_callback(
+            self.mock, sentinel.channel, GLib.IOCondition.IN
+        )
         self.mock.stop.assert_called_once_with(any_unicode)
 
     def test_send_callback_respects_io_err(self):
@@ -477,7 +499,7 @@ class ConnectionTest(unittest.TestCase):
         self.mock.send_buffer = b""
 
         assert network.Connection.send_callback(
-            self.mock, sentinel.fd, (GLib.IO_IN | GLib.IO_ERR)
+            self.mock, sentinel.channel, (GLib.IOCondition.IN | GLib.IOCondition.ERR)
         )
         self.mock.stop.assert_called_once_with(any_unicode)
 
@@ -489,7 +511,7 @@ class ConnectionTest(unittest.TestCase):
         self.mock.send_buffer = b""
 
         assert network.Connection.send_callback(
-            self.mock, sentinel.fd, (GLib.IO_IN | GLib.IO_HUP)
+            self.mock, sentinel.channel, (GLib.IOCondition.IN | GLib.IOCondition.HUP)
         )
         self.mock.stop.assert_called_once_with(any_unicode)
 
@@ -501,7 +523,9 @@ class ConnectionTest(unittest.TestCase):
         self.mock.send_buffer = b""
 
         assert network.Connection.send_callback(
-            self.mock, sentinel.fd, ((GLib.IO_IN | GLib.IO_HUP) | GLib.IO_ERR)
+            self.mock,
+            sentinel.channel,
+            ((GLib.IOCondition.IN | GLib.IOCondition.HUP) | GLib.IOCondition.ERR),
         )
         self.mock.stop.assert_called_once_with(any_unicode)
 
@@ -512,7 +536,9 @@ class ConnectionTest(unittest.TestCase):
         self.mock._sock = Mock(spec=socket.SocketType)
         self.mock._sock.send.return_value = 0
 
-        assert network.Connection.send_callback(self.mock, sentinel.fd, GLib.IO_IN)
+        assert network.Connection.send_callback(
+            self.mock, sentinel.channel, GLib.IOCondition.IN
+        )
         self.mock.send_lock.acquire.assert_called_once_with(blocking=False)
         self.mock.send_lock.release.assert_called_once_with()
 
@@ -523,7 +549,9 @@ class ConnectionTest(unittest.TestCase):
         self.mock._sock = Mock(spec=socket.SocketType)
         self.mock._sock.send.return_value = 0
 
-        assert network.Connection.send_callback(self.mock, sentinel.fd, GLib.IO_IN)
+        assert network.Connection.send_callback(
+            self.mock, sentinel.channel, GLib.IOCondition.IN
+        )
         self.mock.send_lock.acquire.assert_called_once_with(blocking=False)
         assert self.mock._sock.send.call_count == 0
 
@@ -533,7 +561,9 @@ class ConnectionTest(unittest.TestCase):
         self.mock.send_buffer = b"data"
         self.mock.send.return_value = b""
 
-        assert network.Connection.send_callback(self.mock, sentinel.fd, GLib.IO_IN)
+        assert network.Connection.send_callback(
+            self.mock, sentinel.channel, GLib.IOCondition.IN
+        )
         self.mock.disable_send.assert_called_once_with()
         self.mock.send.assert_called_once_with(b"data")
         assert self.mock.send_buffer == b""
@@ -544,7 +574,9 @@ class ConnectionTest(unittest.TestCase):
         self.mock.send_buffer = b"data"
         self.mock.send.return_value = b"ta"
 
-        assert network.Connection.send_callback(self.mock, sentinel.fd, GLib.IO_IN)
+        assert network.Connection.send_callback(
+            self.mock, sentinel.channel, GLib.IOCondition.IN
+        )
         self.mock.send.assert_called_once_with(b"data")
         assert self.mock.send_buffer == b"ta"
 

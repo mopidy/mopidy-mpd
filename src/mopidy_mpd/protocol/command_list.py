@@ -45,13 +45,13 @@ def command_list_end(context: MpdContext) -> protocol.Result:
         context.dispatcher.command_list_ok,
         False,
     )
-    command_list_response = []
+    command_list_response: protocol.ResultList = []
     for index, command in enumerate(command_list):
         response = context.dispatcher.handle_request(
             command, current_command_list_index=index
         )
         command_list_response.extend(response)
-        if command_list_response and command_list_response[-1].startswith("ACK"):
+        if response and response[-1].startswith("ACK"):
             return command_list_response
         if command_list_ok:
             command_list_response.append("list_OK")

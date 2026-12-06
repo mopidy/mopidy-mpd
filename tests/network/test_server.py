@@ -194,11 +194,16 @@ class ServerTest(unittest.TestCase):
         network.Server.stop(self.mock)
         os.unlink.assert_called_once_with(sock.getsockname())
 
+    @patch.object(GLib.IOChannel, "unix_new", new=Mock())
     @patch.object(GLib, "io_add_watch", new=Mock())
     def test_register_server_socket_sets_up_io_watch(self):
         network.Server.register_server_socket(self.mock, sentinel.fileno)
+        GLib.IOChannel.unix_new.assert_called_once_with(sentinel.fileno)
         GLib.io_add_watch.assert_called_once_with(
-            sentinel.fileno, GLib.IO_IN, self.mock.handle_connection
+            GLib.IOChannel.unix_new.return_value,
+            GLib.PRIORITY_DEFAULT,
+            GLib.IOCondition.IN,
+            self.mock.handle_connection,
         )
 
     def test_handle_connection(self):
@@ -208,7 +213,9 @@ class ServerTest(unittest.TestCase):
         )
         self.mock.maximum_connections_exceeded.return_value = False
 
-        assert network.Server.handle_connection(self.mock, sentinel.fileno, GLib.IO_IN)
+        assert network.Server.handle_connection(
+            self.mock, sentinel.channel, GLib.IOCondition.IN
+        )
         self.mock.accept_connection.assert_called_once_with()
         self.mock.maximum_connections_exceeded.assert_called_once_with()
         self.mock.init_connection.assert_called_once_with(sentinel.sock, sentinel.addr)
@@ -221,7 +228,9 @@ class ServerTest(unittest.TestCase):
         )
         self.mock.maximum_connections_exceeded.return_value = True
 
-        assert network.Server.handle_connection(self.mock, sentinel.fileno, GLib.IO_IN)
+        assert network.Server.handle_connection(
+            self.mock, sentinel.channel, GLib.IOCondition.IN
+        )
         self.mock.accept_connection.assert_called_once_with()
         self.mock.maximum_connections_exceeded.assert_called_once_with()
         self.mock.reject_connection.assert_called_once_with(
