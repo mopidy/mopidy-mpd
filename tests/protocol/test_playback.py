@@ -140,7 +140,7 @@ class PlaybackControlHandlerTest(protocol.BaseTestCase):
             Track(uri="dummy:a", length=40000),
             Track(uri="dummy:b", length=40000),
         ]
-        self.backend.library.dummy_library = self.tracks
+        self.backend.add_tracks(*self.tracks)
         self.core.tracklist.add(uris=[t.uri for t in self.tracks]).get()
 
     def test_next(self):

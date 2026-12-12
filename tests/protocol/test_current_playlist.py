@@ -21,7 +21,7 @@ class AddCommandsTest(protocol.BaseTestCase):
             "/foo/ǂ": Ref.track(uri="dummy:/foo/ǂ", name="ǂ"),
         }
 
-        self.backend.library.dummy_library = self.tracks
+        self.backend.add_tracks(*self.tracks)
 
     def test_add(self):
         for track in [self.tracks[0], self.tracks[0], self.tracks[1]]:
@@ -44,24 +44,26 @@ class AddCommandsTest(protocol.BaseTestCase):
         self.assertEqualResponse("ACK [50@0] {add} directory or file not found")
 
     def test_add_with_empty_uri_should_not_add_anything_and_ok(self):
-        self.backend.library.dummy_browse_result = {"dummy:/": [self.refs["/a"]]}
+        self.backend.set_browse_result(uri="dummy:/", refs=[self.refs["/a"]])
 
         self.send_request('add ""')
         assert len(self.core.tracklist.get_tracks().get()) == 0
         self.assertInResponse("OK")
 
     def test_add_with_library_should_recurse(self):
-        self.backend.library.dummy_browse_result = {
-            "dummy:/": [self.refs["/a"], self.refs["/foo"]],
-            "dummy:/foo": [self.refs["/foo/b"], self.refs["/foo/ǂ"]],
-        }
+        self.backend.set_browse_result(
+            uri="dummy:/", refs=[self.refs["/a"], self.refs["/foo"]]
+        )
+        self.backend.set_browse_result(
+            uri="dummy:/foo", refs=[self.refs["/foo/b"], self.refs["/foo/ǂ"]]
+        )
 
         self.send_request('add "/dummy"')
         assert self.core.tracklist.get_tracks().get() == self.tracks
         self.assertInResponse("OK")
 
     def test_add_root_should_not_add_anything_and_ok(self):
-        self.backend.library.dummy_browse_result = {"dummy:/": [self.refs["/a"]]}
+        self.backend.set_browse_result(uri="dummy:/", refs=[self.refs["/a"]])
 
         self.send_request('add "/"')
         assert len(self.core.tracklist.get_tracks().get()) == 0
@@ -105,7 +107,7 @@ class BasePopulatedTracklistTestCase(protocol.BaseTestCase):
     def setUp(self):
         super().setUp()
         tracks = [Track(uri=f"dummy:/{x}", name=x) for x in "abcdeǂ"]
-        self.backend.library.dummy_library = tracks
+        self.backend.add_tracks(*tracks)
         self.core.tracklist.add(uris=[t.uri for t in tracks])
 
 
@@ -209,7 +211,7 @@ class PlaylistFindCommandTest(protocol.BaseTestCase):
 
     def test_playlistfind_by_filename_in_tracklist(self):
         track = Track(uri="dummy:///exists")
-        self.backend.library.dummy_library = [track]
+        self.backend.add_tracks(track)
         self.core.tracklist.add(uris=[track.uri])
 
         self.send_request('playlistfind filename "dummy:///exists"')
@@ -408,7 +410,7 @@ class PlChangeCommandTest(BasePopulatedTracklistTestCase):
 
     def _play_with_stream_title(self, title):
         self.core.playback.play().get()
-        self.audio.trigger_fake_tags_changed({"title": [title]}).get()
+        self.server.playback.set_stream_metadata(title=title)
         assert self.core.playback.get_stream_title().get() == title
 
     def test_plchanges_with_equal_version_and_range_including_stream(self):

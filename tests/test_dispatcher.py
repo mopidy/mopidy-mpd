@@ -1,31 +1,26 @@
 import unittest
-from typing import cast
 
-import pykka
-from mopidy.core import Core, CoreProxy
+from mopidy.testing import DummyServer
 
 from mopidy_mpd import uri_mapper
 from mopidy_mpd.dispatcher import MpdDispatcher
 from mopidy_mpd.exceptions import MpdAckError
-from tests import dummy_backend
 
 
 class MpdDispatcherTest(unittest.TestCase):
     def setUp(self):
-        config = {"mpd": {"password": None, "command_blacklist": ["disabled"]}}
-        self.backend = dummy_backend.create_proxy()
-        self.core = cast(
-            "CoreProxy", Core.start(config=None, backends=[self.backend]).proxy()
+        self.server = self.enterContext(
+            DummyServer(
+                config={"mpd": {"password": None, "command_blacklist": ["disabled"]}}
+            )
         )
+        self.core = self.server.core
         self.dispatcher = MpdDispatcher(
-            config=config,
+            config=self.server.config,
             core=self.core,
             uri_map=uri_mapper.MpdUriMapper(self.core),
             session=None,
         )
-
-    def tearDown(self):
-        pykka.ActorRegistry.stop_all()
 
     def test_call_handler_for_unknown_command_raises_exception(self):
         with self.assertRaises(MpdAckError) as cm:
