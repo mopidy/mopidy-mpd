@@ -11,6 +11,8 @@ from mopidy_mpd.protocol import tagtype_list
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+    from mopidy.types import TracklistId
+
     from mopidy_mpd import protocol
 
 logger = logging.getLogger(__name__)
@@ -180,6 +182,7 @@ def tracks_to_mpd_format(
     *,
     start: int = 0,
     end: int | None = None,
+    stream: tuple[TracklistId, str] | None = None,
 ) -> protocol.ResultList:
     """
     Format list of tracks for output to MPD client.
@@ -191,6 +194,7 @@ def tracks_to_mpd_format(
     :param start: position of first track to include in output
     :param end: position after last track to include in output, or ``None`` for
       end of list
+    :param stream: the playing queue entry ID and its live title
     """
     if end is None:
         end = len(tracks)
@@ -199,7 +203,12 @@ def tracks_to_mpd_format(
     assert len(tracks) == len(positions)
     result: protocol.ResultList = []
     for track, position in zip(tracks, positions, strict=True):
-        formatted_track = track_to_mpd_format(track, tagtypes, position=position)
+        title = None
+        if stream and isinstance(track, TlTrack) and track.tlid == stream[0]:
+            title = stream[1]
+        formatted_track = track_to_mpd_format(
+            track, tagtypes, position=position, stream_title=title
+        )
         if formatted_track:
             result.extend(formatted_track)
     return result

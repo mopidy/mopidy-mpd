@@ -8,6 +8,7 @@ from mopidy.types import TracklistId
 from mopidy_mpd import exceptions, protocol, translator
 
 if TYPE_CHECKING:
+    from mopidy.models import TlTrack
     from mopidy.types import Uri
 
     from mopidy_mpd.context import MpdContext
@@ -190,10 +191,7 @@ def playlistfind(context: MpdContext, tag: str, needle: str) -> protocol.Result:
         tl_tracks = context.core.tracklist.filter({"uri": [needle]}).get()
         if not tl_tracks:
             return None
-        position = context.core.tracklist.index(tl_tracks[0]).get()
-        return translator.track_to_mpd_format(
-            tl_tracks[0], context.session.tagtypes, position=position
-        )
+        return _format_playlist_track(context, tl_tracks[0])
     raise exceptions.MpdNotImplementedError  # TODO
 
 
@@ -211,14 +209,23 @@ def playlistid(context: MpdContext, tlid: int | None = None) -> protocol.Result:
         tl_tracks = context.core.tracklist.filter({"tlid": [tlid]}).get()
         if not tl_tracks:
             raise exceptions.MpdNoExistError("No such song")
-        position = context.core.tracklist.index(tl_tracks[0]).get()
-        return translator.track_to_mpd_format(
-            tl_tracks[0], context.session.tagtypes, position=position
-        )
+        return _format_playlist_track(context, tl_tracks[0])
 
     return translator.tracks_to_mpd_format(
         context.core.tracklist.get_tl_tracks().get(),
         context.session.tagtypes,
+        stream=_current_stream(context),
+    )
+
+
+def _format_playlist_track(context: MpdContext, tl_track: TlTrack) -> protocol.Result:
+    position = context.core.tracklist.index(tl_track).get()
+    stream = _current_stream(context)
+    return translator.track_to_mpd_format(
+        tl_track,
+        context.session.tagtypes,
+        position=position,
+        stream_title=stream[1] if stream and stream[0] == tl_track.tlid else None,
     )
 
 
@@ -249,9 +256,23 @@ def playlistinfo(context: MpdContext, parameter: str | None = None) -> protocol.
         raise exceptions.MpdArgError("Bad song index")
     if end and end > len(tl_tracks):
         end = None
+
     return translator.tracks_to_mpd_format(
-        tl_tracks, context.session.tagtypes, start=start, end=end
+        tl_tracks,
+        context.session.tagtypes,
+        start=start,
+        end=end,
+        stream=_current_stream(context),
     )
+
+
+def _current_stream(context: MpdContext) -> tuple[TracklistId, str] | None:
+    f_tlid = context.core.playback.get_current_tlid()
+    f_title = context.core.playback.get_stream_title()
+    tlid, title = f_tlid.get(), f_title.get()
+    if tlid is None or title is None:
+        return None
+    return tlid, title
 
 
 @protocol.commands.add("playlistsearch")
@@ -303,7 +324,11 @@ def plchanges(
         tl_tracks = context.core.tracklist.get_tl_tracks().get()
         start, end, _ = songrange.indices(len(tl_tracks))
         return translator.tracks_to_mpd_format(
-            tl_tracks, context.session.tagtypes, start=start, end=end
+            tl_tracks,
+            context.session.tagtypes,
+            start=start,
+            end=end,
+            stream=_current_stream(context),
         )
 
     if version == tracklist_version:
