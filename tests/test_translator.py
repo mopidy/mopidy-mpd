@@ -13,7 +13,7 @@ class TrackMpdFormatTest(unittest.TestCase):
         uri=Uri("à uri"),
         artists=frozenset(
             [
-                Artist(name="an artist"),
+                Artist(name="an artist", sortname="artist, an"),
                 Artist(name="yet another artist"),
             ]
         ),
@@ -23,7 +23,7 @@ class TrackMpdFormatTest(unittest.TestCase):
             num_tracks=13,
             artists=frozenset(
                 [
-                    Artist(name="an other artist"),
+                    Artist(name="an other artist", sortname="other artist, an"),
                     Artist(name="still another artist"),
                 ]
             ),
@@ -129,10 +129,12 @@ class TrackMpdFormatTest(unittest.TestCase):
         assert ("duration", "137.000") in result
         assert ("Artist", "an artist") in result
         assert ("Artist", "yet another artist") in result
+        assert ("ArtistSort", "artist, an") in result
         assert ("Title", "a nàme") in result
         assert ("Album", "an album") in result
         assert ("AlbumArtist", "an other artist") in result
         assert ("AlbumArtist", "still another artist") in result
+        assert ("AlbumArtistSort", "other artist, an") in result
         assert ("Composer", "a composer") in result
         assert ("Composer", "another composer") in result
         assert ("Performer", "a performer") in result
@@ -145,7 +147,7 @@ class TrackMpdFormatTest(unittest.TestCase):
         assert ("Id", 122) in result
         assert ("X-AlbumUri", "urischeme:àlbum:12345") in result
         assert ("Comment", "a comment") not in result
-        assert len(result) == 20
+        assert len(result) == 22
 
     def test_track_to_mpd_format_with_last_modified(self):
         track = self.track.replace(last_modified=995303899000)
