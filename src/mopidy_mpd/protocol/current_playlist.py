@@ -218,17 +218,6 @@ def playlistid(context: MpdContext, tlid: int | None = None) -> protocol.Result:
     )
 
 
-def _format_playlist_track(context: MpdContext, tl_track: TlTrack) -> protocol.Result:
-    position = context.core.tracklist.index(tl_track).get()
-    stream = _current_stream(context)
-    return translator.track_to_mpd_format(
-        tl_track,
-        context.session.tagtypes,
-        position=position,
-        stream_title=stream[1] if stream and stream[0] == tl_track.tlid else None,
-    )
-
-
 @protocol.commands.add("playlistinfo")
 def playlistinfo(context: MpdContext, parameter: str | None = None) -> protocol.Result:
     """
@@ -264,15 +253,6 @@ def playlistinfo(context: MpdContext, parameter: str | None = None) -> protocol.
         end=end,
         stream=_current_stream(context),
     )
-
-
-def _current_stream(context: MpdContext) -> tuple[TracklistId, str] | None:
-    f_tlid = context.core.playback.get_current_tlid()
-    f_title = context.core.playback.get_stream_title()
-    tlid, title = f_tlid.get(), f_title.get()
-    if tlid is None or title is None:
-        return None
-    return tlid, title
 
 
 @protocol.commands.add("playlistsearch")
@@ -515,3 +495,23 @@ def cleartagid(context: MpdContext, tlid: int, tag: str) -> protocol.Result:
         New in MPD protocol version 0.19
     """
     raise exceptions.MpdNotImplementedError  # TODO
+
+
+def _format_playlist_track(context: MpdContext, tl_track: TlTrack) -> protocol.Result:
+    position = context.core.tracklist.index(tl_track).get()
+    stream = _current_stream(context)
+    return translator.track_to_mpd_format(
+        tl_track,
+        context.session.tagtypes,
+        position=position,
+        stream_title=stream[1] if stream and stream[0] == tl_track.tlid else None,
+    )
+
+
+def _current_stream(context: MpdContext) -> tuple[TracklistId, str] | None:
+    f_tlid = context.core.playback.get_current_tlid()
+    f_title = context.core.playback.get_stream_title()
+    tlid, title = f_tlid.get(), f_title.get()
+    if tlid is None or title is None:
+        return None
+    return tlid, title
