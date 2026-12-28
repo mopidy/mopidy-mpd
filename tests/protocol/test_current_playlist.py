@@ -262,6 +262,50 @@ class PlaylistInfoCommandTest(BasePopulatedTracklistTestCase):
         self.assertInResponse("Pos: 5")
         self.assertInResponse("OK")
 
+    def test_playlistinfo_updates_only_the_playing_copy_of_a_stream(self):
+        (copy,) = self.core.tracklist.add(uris=["dummy:/a"]).get()
+        self.core.playback.play(tlid=copy.tlid).get()
+        self.audio.trigger_fake_tags_changed({"title": ["First"]}).get()
+        self.send_request("playlistinfo")
+        self.assertOnceInResponse("Title: First")
+        self.assertOnceInResponse("Name: a")
+        self.assertOnceInResponse("Title: a")
+
+        self.audio.trigger_fake_tags_changed({"title": ["Second"]}).get()
+        self.send_request("playlistinfo")
+        self.assertOnceInResponse("Title: Second")
+        self.assertNotInResponse("Title: First")
+
+        self.send_request('playlistinfo "6:"')
+        self.assertInResponse("Title: Second")
+        self.assertInResponse("Name: a")
+        self.assertInResponse("Pos: 6")
+
+        self.send_request('playlistinfo "0"')
+        self.assertInResponse("Title: a")
+        self.assertNotInResponse("Title: Second")
+
+        self.send_request("playlistid 1")
+        self.assertInResponse("Title: a")
+        self.assertNotInResponse("Title: Second")
+
+    def test_queue_commands_return_the_same_stream_metadata_as_currentsong(self):
+        self.core.playback.play(tlid=2).get()
+        self.audio.trigger_fake_tags_changed({"title": ["Live"]}).get()
+        current = self.send_request("currentsong")
+        self.assertInResponse("Title: Live")
+        self.assertInResponse("Name: b")
+        self.assertInResponse("Pos: 1")
+
+        assert self.send_request('playlistfind filename "dummy:/b"') == current
+        assert self.send_request("playlistid 2") == current
+        assert self.send_request("plchanges 0 1:2") == current
+        assert self.send_request("playlistinfo 1") == current
+
+        self.send_request("playlistid")
+        self.assertOnceInResponse("Title: Live")
+        self.assertInResponse("Title: a")
+
     def test_playlistinfo_with_songpos(self):
         # Make the track's CPID not match the playlist position
         self.core.tracklist.tlid = 17
