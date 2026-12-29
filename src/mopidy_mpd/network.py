@@ -142,16 +142,15 @@ class Server:
 
         self.max_connections = max_connections
         self.timeout = timeout
-        self.server_socket = self.create_server_socket(host, port)
+
+        systemd_socket = get_systemd_socket()
+        self.is_systemd_socket = systemd_socket is not None
+        self.server_socket = systemd_socket or self.create_server_socket(host, port)
         self.address = get_socket_address(host, port)
 
         self.watcher = self.register_server_socket(self.server_socket.fileno())
 
     def create_server_socket(self, host: str, port: int) -> socket.socket:
-        sock = get_systemd_socket()
-        if sock is not None:
-            return sock
-
         socket_path = get_unix_socket_path(host)
         if socket_path is not None:  # host is a path so use unix socket
             sock = create_unix_socket()
@@ -169,6 +168,13 @@ class Server:
 
     def stop(self) -> None:
         GLib.source_remove(self.watcher)
+
+        if self.is_systemd_socket:
+            # systemd still listens on the socket, and uses it to start Mopidy
+            # again. Only close our copy of the file descriptor.
+            self.server_socket.close()
+            return
+
         if is_unix_socket(self.server_socket):
             unix_socket_path = self.server_socket.getsockname()
         else:

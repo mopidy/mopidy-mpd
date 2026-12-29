@@ -191,8 +191,22 @@ class ServerTest(unittest.TestCase):
         sock = Mock()
         sock.family = socket.AF_UNIX
         self.mock.server_socket = sock
+        self.mock.is_systemd_socket = False
         network.Server.stop(self.mock)
         os.unlink.assert_called_once_with(sock.getsockname())
+
+    @patch.object(os, "unlink", new=Mock())
+    @patch.object(GLib, "source_remove", new=Mock())
+    def test_stop_server_only_closes_systemd_socket(self):
+        self.mock.watcher = Mock()
+        sock = Mock()
+        sock.family = socket.AF_UNIX
+        self.mock.server_socket = sock
+        self.mock.is_systemd_socket = True
+        network.Server.stop(self.mock)
+        sock.close.assert_called_once_with()
+        sock.shutdown.assert_not_called()
+        os.unlink.assert_not_called()
 
     @patch.object(GLib.IOChannel, "unix_new", new=Mock())
     @patch.object(GLib, "io_add_watch", new=Mock())
