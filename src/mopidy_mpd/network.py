@@ -29,14 +29,21 @@ if TYPE_CHECKING:
 
 CONTROL_CHARS = dict.fromkeys(range(32))
 
+# The file descriptor of the first socket from systemd. See sd_listen_fds(3).
+SYSTEMD_FIRST_FD = 3
 
-def get_systemd_socket() -> socket.socket | None:
-    """Attempt to get a socket from systemd."""
-    fdnames = os.environ.get("LISTEN_FDNAMES", "").split(":")
-    if "mpd" not in fdnames:
-        return None
-    fd = fdnames.index("mpd") + 3  # 3 is the first systemd file handle
-    return socket.socket(fileno=fd)
+
+def get_systemd_sockets() -> list[socket.socket]:
+    """Get the sockets named `mpd` that systemd passed to this process."""
+    names = os.environ.get("LISTEN_FDNAMES", "").split(":")
+    sockets = [
+        socket.socket(fileno=fd)
+        for fd, name in enumerate(names, start=SYSTEMD_FIRST_FD)
+        if name == "mpd"
+    ]
+    for sock in sockets:
+        sock.setblocking(False)  # noqa: FBT003
+    return sockets
 
 
 def get_unix_socket_path(socket_path: str) -> str | None:
@@ -143,12 +150,14 @@ class Server:
         self.max_connections = max_connections
         self.timeout = timeout
 
-        systemd_socket = get_systemd_socket()
-        self.is_systemd_socket = systemd_socket is not None
-        self.server_socket = systemd_socket or self.create_server_socket(host, port)
+        systemd_sockets = get_systemd_sockets()
+        self.has_systemd_sockets = bool(systemd_sockets)
+        self.server_sockets = systemd_sockets or [self.create_server_socket(host, port)]
         self.address = get_socket_address(host, port)
 
-        self.watcher = self.register_server_socket(self.server_socket.fileno())
+        self.watchers = [
+            self.register_server_socket(sock) for sock in self.server_sockets
+        ]
 
     def create_server_socket(self, host: str, port: int) -> socket.socket:
         socket_path = get_unix_socket_path(host)
@@ -167,39 +176,45 @@ class Server:
         return sock
 
     def stop(self) -> None:
-        GLib.source_remove(self.watcher)
+        for watcher in self.watchers:
+            GLib.source_remove(watcher)
 
-        if self.is_systemd_socket:
+        for sock in self.server_sockets:
+            self.close_server_socket(sock)
+
+    def close_server_socket(self, sock: socket.socket) -> None:
+        if self.has_systemd_sockets:
             # systemd still listens on the socket, and uses it to start Mopidy
             # again. Only close our copy of the file descriptor.
-            self.server_socket.close()
+            sock.close()
             return
 
-        if is_unix_socket(self.server_socket):
-            unix_socket_path = self.server_socket.getsockname()
-        else:
-            unix_socket_path = None
+        unix_socket_path = sock.getsockname() if is_unix_socket(sock) else None
 
-        self.server_socket.shutdown(socket.SHUT_RDWR)
-        self.server_socket.close()
+        sock.shutdown(socket.SHUT_RDWR)
+        sock.close()
 
         # clean up the socket file
         if unix_socket_path is not None:
             os.unlink(unix_socket_path)  # noqa: PTH108
 
-    def register_server_socket(self, fileno: int) -> int:
+    def register_server_socket(self, sock: socket.socket) -> int:
         return GLib.io_add_watch(
-            GLib.IOChannel.unix_new(fileno),
+            GLib.IOChannel.unix_new(sock.fileno()),
             GLib.PRIORITY_DEFAULT,
             GLib.IOCondition.IN,
             self.handle_connection,
+            sock,
         )
 
     def handle_connection(
-        self, _channel: GLib.IOChannel, _flags: GLib.IOCondition
+        self,
+        _channel: GLib.IOChannel,
+        _flags: GLib.IOCondition,
+        server_socket: socket.socket,
     ) -> bool:
         try:
-            sock, addr = self.accept_connection()
+            sock, addr = self.accept_connection(server_socket)
         except ShouldRetrySocketCallError:
             return True
 
@@ -209,9 +224,11 @@ class Server:
             self.init_connection(sock, addr)
         return True
 
-    def accept_connection(self) -> tuple[socket.socket, SocketAddress]:
+    def accept_connection(
+        self, server_socket: socket.socket
+    ) -> tuple[socket.socket, SocketAddress]:
         try:
-            sock, addr = self.server_socket.accept()
+            sock, addr = server_socket.accept()
             if is_unix_socket(sock):
                 addr = (sock.getsockname(), None)
         except OSError as exc:

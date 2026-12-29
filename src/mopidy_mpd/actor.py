@@ -59,7 +59,9 @@ class MpdFrontend(pykka.ThreadingActor, CoreListener):
         return server
 
     def on_start(self) -> None:
-        if self.zeroconf_name and not network.is_unix_socket(self.server.server_socket):
+        if self.zeroconf_name and not all(
+            network.is_unix_socket(sock) for sock in self.server.server_sockets
+        ):
             self.zeroconf_service = zeroconf.Zeroconf(
                 name=self.zeroconf_name, stype="_mpd._tcp", port=self.port
             )
