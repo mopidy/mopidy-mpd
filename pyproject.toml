@@ -14,7 +14,7 @@ classifiers = [
 ]
 dynamic = ["version"]
 dependencies = [
-    "mopidy >= 4.0.2",
+    "mopidy >= 4.1.0",
     "pygobject >= 3.50",
     "pykka >= 4.1",
     "rich >= 13.9",

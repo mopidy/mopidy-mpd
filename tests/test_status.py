@@ -1,51 +1,30 @@
 import unittest
-from typing import cast
 
-import pykka
-from mopidy import core
 from mopidy.models import Track
+from mopidy.testing import DummyServer
 
 from mopidy_mpd import dispatcher, uri_mapper
 from mopidy_mpd.protocol import status
-from tests import dummy_audio, dummy_backend, dummy_mixer
 
 # TODO: migrate to using protocol.BaseTestCase instead of status.stats directly?
 
 
 class StatusHandlerTest(unittest.TestCase):
     def setUp(self):
-        config = {
-            "core": {"max_tracklist_length": 10000},
-            "mpd": {"password": None},
-        }
-
-        self.audio = dummy_audio.create_proxy()
-        self.mixer = dummy_mixer.create_proxy()
-        self.backend = dummy_backend.create_proxy(audio=self.audio)
-
-        self.core = cast(
-            "core.CoreProxy",
-            core.Core.start(
-                config,
-                audio=self.audio,
-                mixer=self.mixer,
-                backends=[self.backend],
-            ).proxy(),
-        )
+        self.server = self.enterContext(DummyServer(config={"mpd": {"password": None}}))
+        self.backend = self.server.backend
+        self.core = self.server.core
 
         self.dispatcher = dispatcher.MpdDispatcher(
-            config=config,
+            config=self.server.config,
             core=self.core,
             uri_map=uri_mapper.MpdUriMapper(self.core),
             session=None,
         )
         self.context = self.dispatcher.context
 
-    def tearDown(self):
-        pykka.ActorRegistry.stop_all()
-
     def set_tracklist(self, tracks):
-        self.backend.library.dummy_library = tracks
+        self.backend.add_tracks(*tracks)
         self.core.tracklist.add(uris=[track.uri for track in tracks]).get()
 
     def test_stats_method(self):
